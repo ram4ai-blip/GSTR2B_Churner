@@ -4,10 +4,12 @@ import gspread
 from google.oauth2.service_account import Credentials
 import json
 
-st.set_page_config(page_title="GSTR-2B Pivot Tool", page_icon="📊", layout="centered")
+st.set_page_config(page_title="GSTR-2B Pivot Tool",
+                   page_icon="📊", layout="centered")
 
 st.title("📊 GSTR-2B Pivot Generator")
-st.markdown("Upload your GSTR-2B Excel file and export a vendor-wise pivot directly to Google Sheets.")
+st.markdown(
+    "Upload your GSTR-2B Excel file and export a vendor-wise pivot directly to Google Sheets.")
 
 st.divider()
 
@@ -44,16 +46,20 @@ SERVICE_ACCOUNT_PATH = "credentials.json"
 st.divider()
 
 # ── Run Button ─────────────────────────────────────────────────────────────
-run = st.button("🚀  Generate Pivot & Export to Google Sheets", use_container_width=True, type="primary")
+run = st.button("🚀  Generate Pivot & Export to Google Sheets",
+                use_container_width=True, type="primary")
 
 if run:
     # ── Validation ────────────────────────────────────────────────────────
     missing = []
-    if not uploaded_file:        missing.append("XLSX file")
-    if not sheet_keyword.strip(): missing.append("Sheet keyword")
-    if not sheet_url.strip():    missing.append("Google Sheet URL / ID")
-    if not tab_name.strip():     missing.append("Tab name")
-
+    if not uploaded_file:
+        missing.append("XLSX file")
+    if not sheet_keyword.strip():
+        missing.append("Sheet keyword")
+    if not sheet_url.strip():
+        missing.append("Google Sheet URL / ID")
+    if not tab_name.strip():
+        missing.append("Tab name")
 
     if missing:
         st.error(f"Please provide: {', '.join(missing)}")
@@ -67,7 +73,8 @@ if run:
             st.error(f"Could not open Excel file: {e}")
             st.stop()
 
-        matched = [s for s in xl.sheet_names if sheet_keyword.strip().lower() in s.lower()]
+        matched = [s for s in xl.sheet_names if sheet_keyword.strip().lower()
+                   in s.lower()]
 
         if not matched:
             st.error(
@@ -82,27 +89,32 @@ if run:
     # ── Step 2: Read & parse data ──────────────────────────────────────────
     with st.spinner("Parsing data…"):
         # Header is at Excel row 6  →  pandas header index = 5
-        df_raw = pd.read_excel(uploaded_file, sheet_name=target_sheet, header=5)
+        df_raw = pd.read_excel(
+            uploaded_file, sheet_name=target_sheet, header=5)
 
         # Use fixed column positions — merged cells make name detection unreliable
         # Col A(0)=GSTIN | Col B(1)=Vendor | Col F(5)=Invoice Value | Col I(8)=Taxable Value
         df = df_raw.iloc[:, [0, 1, 5, 8]].copy()
-        df.columns = ["GSTIN of Supplier", "Vendor Name", "Invoice Value (₹)", "Taxable Value (₹)"]
+        df.columns = ["GSTIN of Supplier", "Vendor Name",
+                      "Invoice Value (₹)", "Taxable Value (₹)"]
 
         # Drop rows without a GSTIN (blank / summary rows)
-        df = df[df["GSTIN of Supplier"].notna() & (df["GSTIN of Supplier"].astype(str).str.strip() != "")]
+        df = df[df["GSTIN of Supplier"].notna() & (
+            df["GSTIN of Supplier"].astype(str).str.strip() != "")]
 
         # Coerce numeric columns
-        df["Invoice Value (₹)"]  = pd.to_numeric(df["Invoice Value (₹)"],  errors="coerce").fillna(0)
-        df["Taxable Value (₹)"]  = pd.to_numeric(df["Taxable Value (₹)"],  errors="coerce").fillna(0)
+        df["Invoice Value (₹)"] = pd.to_numeric(
+            df["Invoice Value (₹)"],  errors="coerce").fillna(0)
+        df["Taxable Value (₹)"] = pd.to_numeric(
+            df["Taxable Value (₹)"],  errors="coerce").fillna(0)
 
     # ── Step 3: Build pivot ────────────────────────────────────────────────
     with st.spinner("Building pivot…"):
         pivot = (
             df.groupby(["GSTIN of Supplier", "Vendor Name"], as_index=False)
-              .agg({"Invoice Value (₹)": "sum", "Taxable Value (₹)": "sum"})
-              .sort_values("Vendor Name")
-              .reset_index(drop=True)
+            .agg({"Invoice Value (₹)": "sum", "Taxable Value (₹)": "sum"})
+            .sort_values("Vendor Name")
+            .reset_index(drop=True)
         )
 
         # Grand total row
@@ -123,12 +135,13 @@ if run:
         try:
             with open(SERVICE_ACCOUNT_PATH, "r") as f:
                 sa_info = json.load(f)
-            scopes  = [
+            scopes = [
                 "https://spreadsheets.google.com/feeds",
                 "https://www.googleapis.com/auth/drive",
             ]
-            creds = Credentials.from_service_account_info(sa_info, scopes=scopes)
-            gc    = gspread.authorize(creds)
+            creds = Credentials.from_service_account_info(
+                sa_info, scopes=scopes)
+            gc = gspread.authorize(creds)
         except Exception as e:
             st.error(f"Google authentication failed: {e}")
             st.stop()
@@ -167,7 +180,7 @@ if run:
 
             # Build data as list-of-lists for batch write
             headers = pivot_with_total.columns.tolist()
-            rows    = pivot_with_total.values.tolist()
+            rows = pivot_with_total.values.tolist()
 
             # Format numbers to 2 decimal places for readability
             formatted_rows = []
@@ -175,15 +188,19 @@ if run:
                 formatted_rows.append([
                     row[0],
                     row[1],
-                    round(float(row[2]), 2) if isinstance(row[2], (int, float)) else row[2],
-                    round(float(row[3]), 2) if isinstance(row[3], (int, float)) else row[3],
+                    round(float(row[2]), 2) if isinstance(
+                        row[2], (int, float)) else row[2],
+                    round(float(row[3]), 2) if isinstance(
+                        row[3], (int, float)) else row[3],
                 ])
 
             worksheet.update("A1", [headers] + formatted_rows)
 
             # Bold the header row and total row
-            header_fmt = {"textFormat": {"bold": True}, "backgroundColor": {"red": 0.18, "green": 0.24, "blue": 0.42}}
-            total_fmt  = {"textFormat": {"bold": True}, "backgroundColor": {"red": 0.9,  "green": 0.9,  "blue": 0.9}}
+            header_fmt = {"textFormat": {"bold": True}, "backgroundColor": {
+                "red": 0.28, "green": 0.57, "blue": 0.82}}
+            total_fmt = {"textFormat": {"bold": True}, "backgroundColor": {
+                "red": 0.9,  "green": 0.9,  "blue": 0.9}}
 
             worksheet.format("A1:D1", header_fmt)
             last_row = len(pivot_with_total) + 1
